@@ -1,0 +1,477 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#111318">
+<title>卡路里記錄</title>
+<style>
+:root{
+  --bg:#f6f7f9; --card:#fff; --fg:#16181d; --muted:#6b7280; --line:#e3e6eb;
+  --accent:#e8590c; --p:#2563eb; --c:#d97706; --f:#7c3aed; --ok:#16a34a; --bad:#dc2626;
+}
+@media (prefers-color-scheme: dark){
+  :root{ --bg:#0f1115; --card:#181b21; --fg:#e7e9ee; --muted:#9aa2b1; --line:#272b33;
+         --accent:#ff7a33; --p:#60a5fa; --c:#fbbf24; --f:#a78bfa; --ok:#4ade80; --bad:#f87171; }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);
+  font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans TC","PingFang TC",sans-serif;
+  padding:0 0 92px;-webkit-text-size-adjust:100%}
+header{position:sticky;top:0;z-index:5;background:var(--bg);padding:14px 16px 8px;
+  display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0;flex:1;font-weight:650}
+main{padding:16px;max-width:640px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+button{font:inherit;cursor:pointer;border-radius:10px;border:1px solid var(--line);
+  background:var(--card);color:var(--fg);padding:10px 14px}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+button:disabled{opacity:.5;cursor:default}
+input,textarea,select{font:inherit;width:100%;padding:11px 12px;border-radius:10px;
+  border:1px solid var(--line);background:var(--bg);color:var(--fg)}
+label{display:block;font-size:13px;color:var(--muted);margin:12px 0 5px}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.tabs{display:flex;gap:6px;margin-bottom:14px}
+.tabs button{flex:1;padding:9px;font-size:14px}
+.tabs button[aria-selected=true]{background:var(--fg);color:var(--bg);border-color:var(--fg)}
+.big{font-size:40px;font-weight:700;letter-spacing:-1px;line-height:1.1}
+.muted{color:var(--muted);font-size:13px}
+.bar{height:9px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:6px}
+.bar>i{display:block;height:100%;border-radius:99px}
+.macros{display:flex;gap:12px;margin-top:16px}
+.macros>div{flex:1}
+.macros b{font-size:17px;font-weight:650}
+.item{display:flex;gap:10px;align-items:flex-start;padding:11px 0;border-top:1px solid var(--line)}
+.item:first-child{border-top:0}
+.item .n{flex:1;min-width:0}
+.item .n div:first-child{font-weight:550;overflow-wrap:anywhere}
+.item .k{text-align:right;white-space:nowrap;font-weight:600}
+.del{border:0;background:none;color:var(--muted);padding:2px 6px;font-size:18px;line-height:1}
+.fab{position:fixed;left:0;right:0;bottom:0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));
+  background:linear-gradient(transparent,var(--bg) 26%);display:flex;gap:10px;
+  max-width:640px;margin:0 auto}
+.fab button{flex:1;padding:15px;font-size:16px}
+dialog{border:0;border-radius:16px 16px 0 0;padding:0;background:var(--card);color:var(--fg);
+  width:100%;max-width:640px;margin:auto auto 0;max-height:92vh}
+dialog::backdrop{background:#0009}
+.sheet{padding:18px 16px calc(18px + env(safe-area-inset-bottom))}
+.sheet h2{margin:0 0 4px;font-size:17px}
+.chip{display:inline-block;padding:3px 9px;border-radius:99px;font-size:12px;
+  background:var(--bg);border:1px solid var(--line);color:var(--muted);margin:0 5px 5px 0}
+.err{color:var(--bad);font-size:13px;margin-top:10px;overflow-wrap:anywhere}
+.spin{display:inline-block;width:15px;height:15px;border:2px solid #fff6;border-top-color:#fff;
+  border-radius:50%;animation:s .7s linear infinite;vertical-align:-2px;margin-right:7px}
+@keyframes s{to{transform:rotate(360deg)}}
+svg{display:block;width:100%;height:auto}
+.hidden{display:none}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>卡路里記錄</h1>
+  <button id="btnSettings" aria-label="設定">⚙︎</button>
+</header>
+
+<main>
+  <div class="tabs" role="tablist">
+    <button role="tab" id="tabToday" aria-selected="true">今天</button>
+    <button role="tab" id="tabHistory" aria-selected="false">趨勢</button>
+  </div>
+
+  <!-- 今天 -->
+  <section id="viewToday">
+    <div class="card">
+      <div class="muted" id="todayDate"></div>
+      <div class="big"><span id="remain">0</span> <span class="muted" style="font-size:16px;font-weight:400">kcal 可吃</span></div>
+      <div class="bar"><i id="barKcal" style="background:var(--accent)"></i></div>
+      <div class="muted" style="margin-top:6px">已吃 <b id="eaten">0</b> / 目標 <b id="goal">0</b></div>
+      <div class="macros">
+        <div><div class="muted">蛋白</div><b id="mp">0</b><span class="muted">g</span>
+          <div class="bar"><i id="bp" style="background:var(--p)"></i></div></div>
+        <div><div class="muted">碳水</div><b id="mc">0</b><span class="muted">g</span>
+          <div class="bar"><i id="bc" style="background:var(--c)"></i></div></div>
+        <div><div class="muted">脂肪</div><b id="mf">0</b><span class="muted">g</span>
+          <div class="bar"><i id="bf" style="background:var(--f)"></i></div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:8px">今日清單</div>
+      <div id="list"></div>
+    </div>
+  </section>
+
+  <!-- 趨勢 -->
+  <section id="viewHistory" class="hidden">
+    <div class="card">
+      <div class="row" style="align-items:center">
+        <div style="font-weight:600">攝取趨勢</div>
+        <select id="range" style="flex:0 0 110px"><option value="7">近 7 天</option><option value="30" selected>近 30 天</option></select>
+      </div>
+      <div id="chart" style="margin-top:14px"></div>
+      <div class="muted" id="avg" style="margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <div style="font-weight:600;margin-bottom:8px">每日紀錄</div>
+      <div id="dayList"></div>
+    </div>
+  </section>
+</main>
+
+<div class="fab">
+  <button class="primary" id="btnText">✏️ 打字記錄</button>
+  <button class="primary" id="btnPhoto">📷 拍照</button>
+</div>
+<input type="file" id="file" accept="image/*" capture="environment" class="hidden">
+
+<!-- 新增 -->
+<dialog id="dlgAdd"><form method="dialog" class="sheet" id="formAdd">
+  <h2>記錄一餐</h2>
+  <div class="muted">描述越具體越準，例如「雞腿便當，飯約八分滿」</div>
+  <img id="preview" class="hidden" style="width:100%;border-radius:12px;margin-top:12px;max-height:230px;object-fit:cover">
+  <label for="desc">吃了什麼</label>
+  <textarea id="desc" rows="3" placeholder="例：滷肉飯一碗 + 燙青菜 + 貢丸湯"></textarea>
+  <div id="addErr" class="err hidden"></div>
+  <div class="row" style="margin-top:16px">
+    <button type="button" id="addCancel">取消</button>
+    <button type="button" class="primary" id="addGo">估算熱量</button>
+  </div>
+</form></dialog>
+
+<!-- 確認辨識結果 -->
+<dialog id="dlgConfirm"><form method="dialog" class="sheet">
+  <h2>辨識結果</h2>
+  <div class="muted" id="confNote"></div>
+  <div id="confList" style="margin-top:10px"></div>
+  <div class="row" style="margin-top:16px">
+    <button type="button" id="confCancel">重來</button>
+    <button type="button" class="primary" id="confSave">加入紀錄</button>
+  </div>
+</form></dialog>
+
+<!-- 設定 -->
+<dialog id="dlgSettings"><form method="dialog" class="sheet">
+  <h2>設定</h2>
+  <label for="key">Anthropic API Key</label>
+  <input id="key" type="password" placeholder="sk-ant-..." autocomplete="off">
+  <div class="muted" style="margin-top:5px">只存在這支手機的瀏覽器裡，不會上傳到任何地方。到 console.anthropic.com 申請。</div>
+  <label for="gk">每日熱量目標 (kcal)</label>
+  <input id="gk" type="number" inputmode="numeric" placeholder="2000">
+  <div class="row">
+    <div><label for="gp">蛋白 (g)</label><input id="gp" type="number" inputmode="numeric"></div>
+    <div><label for="gc">碳水 (g)</label><input id="gc" type="number" inputmode="numeric"></div>
+    <div><label for="gf">脂肪 (g)</label><input id="gf" type="number" inputmode="numeric"></div>
+  </div>
+  <div class="row" style="margin-top:16px">
+    <button type="button" id="setCancel">取消</button>
+    <button type="button" class="primary" id="setSave">儲存</button>
+  </div>
+  <div style="margin-top:18px;border-top:1px solid var(--line);padding-top:14px">
+    <button type="button" id="export" style="width:100%">匯出資料 (JSON)</button>
+  </div>
+</form></dialog>
+
+<script>
+const MODEL = "claude-opus-4-8";
+const $ = s => document.querySelector(s);
+const K_SET = "cal.settings", K_ENT = "cal.entries";
+
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+
+let settings = load(K_SET, { apiKey:"", goalKcal:2000, goalP:120, goalC:230, goalF:60 });
+let entries  = load(K_ENT, []);
+let pending  = null;          // 待確認的辨識結果
+let photoB64 = null, photoType = null;
+
+const today = () => new Date().toLocaleDateString("sv-SE");   // YYYY-MM-DD (本地時區)
+const sum = (arr, f) => arr.reduce((a,x) => a + (Number(f(x)) || 0), 0);
+const round = n => Math.round(Number(n) || 0);
+
+/* ---------- 畫面 ---------- */
+function renderToday(){
+  const d = entries.filter(e => e.date === today());
+  const kcal = sum(d, e => e.kcal), p = sum(d, e => e.p), c = sum(d, e => e.c), f = sum(d, e => e.f);
+  const goal = Number(settings.goalKcal) || 0;
+
+  $("#todayDate").textContent = new Date().toLocaleDateString("zh-TW",
+    { month:"long", day:"numeric", weekday:"long" });
+  const remain = goal - kcal;
+  $("#remain").textContent = round(remain);
+  $("#remain").style.color = remain < 0 ? "var(--bad)" : "";
+  $("#eaten").textContent = round(kcal);
+  $("#goal").textContent  = round(goal);
+  $("#barKcal").style.width = Math.min(100, goal ? kcal/goal*100 : 0) + "%";
+  $("#barKcal").style.background = remain < 0 ? "var(--bad)" : "var(--accent)";
+
+  const set = (id, val, goalV, bar) => {
+    $(id).textContent = round(val);
+    $(bar).style.width = Math.min(100, goalV ? val/goalV*100 : 0) + "%";
+  };
+  set("#mp", p, settings.goalP, "#bp");
+  set("#mc", c, settings.goalC, "#bc");
+  set("#mf", f, settings.goalF, "#bf");
+
+  $("#list").innerHTML = d.length ? d.map(e => `
+    <div class="item">
+      <div class="n">
+        <div>${esc(e.name)}</div>
+        <div class="muted">P ${round(e.p)} · C ${round(e.c)} · F ${round(e.f)} g</div>
+      </div>
+      <div class="k">${round(e.kcal)}<div class="muted" style="font-weight:400">kcal</div></div>
+      <button class="del" data-id="${e.id}" aria-label="刪除">✕</button>
+    </div>`).join("") : `<div class="muted">還沒有紀錄，按下面的按鈕開始。</div>`;
+}
+
+function renderHistory(){
+  const days = Number($("#range").value);
+  const rows = [];
+  for (let i = days - 1; i >= 0; i--){
+    const dt = new Date(); dt.setDate(dt.getDate() - i);
+    const key = dt.toLocaleDateString("sv-SE");
+    rows.push({ key, label: `${dt.getMonth()+1}/${dt.getDate()}`,
+                kcal: sum(entries.filter(e => e.date === key), e => e.kcal) });
+  }
+  const goal = Number(settings.goalKcal) || 0;
+  const max = Math.max(goal, ...rows.map(r => r.kcal), 1) * 1.1;
+  const W = 320, H = 120, gap = rows.length > 10 ? 1.5 : 4;
+  const bw = (W - gap * (rows.length - 1)) / rows.length;
+
+  const bars = rows.map((r,i) => {
+    const h = r.kcal / max * H, x = i * (bw + gap);
+    const col = r.kcal > goal && goal ? "var(--bad)" : "var(--accent)";
+    return `<rect x="${x.toFixed(1)}" y="${(H-h).toFixed(1)}" width="${bw.toFixed(1)}"
+            height="${Math.max(h,0).toFixed(1)}" rx="1.5" fill="${col}" opacity="${r.kcal?1:.18}"/>`;
+  }).join("");
+  const gy = goal ? H - goal / max * H : null;
+
+  $("#chart").innerHTML = `
+    <svg viewBox="0 0 ${W} ${H+16}" preserveAspectRatio="none" style="height:150px">
+      ${gy !== null ? `<line x1="0" y1="${gy.toFixed(1)}" x2="${W}" y2="${gy.toFixed(1)}"
+        stroke="var(--muted)" stroke-width="1" stroke-dasharray="4 4" opacity=".7"/>` : ""}
+      ${bars}
+      <text x="0" y="${H+13}" fill="var(--muted)" font-size="9">${rows[0].label}</text>
+      <text x="${W}" y="${H+13}" fill="var(--muted)" font-size="9" text-anchor="end">${rows.at(-1).label}</text>
+    </svg>`;
+
+  const active = rows.filter(r => r.kcal > 0);
+  $("#avg").textContent = active.length
+    ? `有紀錄的 ${active.length} 天，平均 ${round(sum(active, r => r.kcal)/active.length)} kcal／天${goal ? `（目標 ${goal}）` : ""}`
+    : "這段期間還沒有紀錄。";
+
+  const shown = rows.filter(r => r.kcal > 0).reverse();
+  $("#dayList").innerHTML = shown.length ? shown.map(r => {
+    const diff = goal ? r.kcal - goal : 0;
+    return `<div class="item"><div class="n"><div>${r.label}</div>
+      <div class="muted">${goal ? (diff > 0 ? `超出 ${round(diff)}` : `低於目標 ${round(-diff)}`) : ""}</div></div>
+      <div class="k">${round(r.kcal)}<div class="muted" style="font-weight:400">kcal</div></div></div>`;
+  }).join("") : `<div class="muted">尚無資料。</div>`;
+}
+
+const esc = s => String(s ?? "").replace(/[&<>"]/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;" }[m]));
+
+/* ---------- 分頁 ---------- */
+function tab(which){
+  const t = which === "today";
+  $("#tabToday").ariaSelected = t; $("#tabHistory").ariaSelected = !t;
+  $("#viewToday").classList.toggle("hidden", !t);
+  $("#viewHistory").classList.toggle("hidden", t);
+  t ? renderToday() : renderHistory();
+}
+$("#tabToday").onclick = () => tab("today");
+$("#tabHistory").onclick = () => tab("history");
+$("#range").onchange = renderHistory;
+
+/* ---------- 刪除 ---------- */
+$("#list").onclick = e => {
+  const id = e.target.dataset.id;
+  if (!id) return;
+  entries = entries.filter(x => x.id !== id);
+  save(K_ENT, entries); renderToday();
+};
+
+/* ---------- 設定 ---------- */
+$("#btnSettings").onclick = () => {
+  $("#key").value = settings.apiKey; $("#gk").value = settings.goalKcal;
+  $("#gp").value = settings.goalP; $("#gc").value = settings.goalC; $("#gf").value = settings.goalF;
+  $("#dlgSettings").showModal();
+};
+$("#setCancel").onclick = () => $("#dlgSettings").close();
+$("#setSave").onclick = () => {
+  settings = { apiKey: $("#key").value.trim(), goalKcal:+$("#gk").value || 0,
+    goalP:+$("#gp").value || 0, goalC:+$("#gc").value || 0, goalF:+$("#gf").value || 0 };
+  save(K_SET, settings); $("#dlgSettings").close(); tab($("#tabToday").ariaSelected === "true" ? "today" : "history");
+};
+$("#export").onclick = () => {
+  const blob = new Blob([JSON.stringify({ settings:{ ...settings, apiKey:"" }, entries }, null, 2)],
+    { type:"application/json" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = `calories-${today()}.json`; a.click();
+  URL.revokeObjectURL(a.href);
+};
+
+/* ---------- 新增 ---------- */
+function openAdd(){
+  $("#desc").value = ""; $("#addErr").classList.add("hidden");
+  $("#preview").classList.add("hidden"); $("#preview").removeAttribute("src");
+  photoB64 = photoType = null;
+  $("#dlgAdd").showModal();
+}
+$("#btnText").onclick = () => { if (checkKey()) openAdd(); };
+$("#btnPhoto").onclick = () => { if (checkKey()) $("#file").click(); };
+$("#addCancel").onclick = () => $("#dlgAdd").close();
+
+function checkKey(){
+  if (settings.apiKey) return true;
+  alert("請先到右上角 ⚙︎ 設定貼上你的 Anthropic API Key。");
+  $("#btnSettings").click();
+  return false;
+}
+
+$("#file").onchange = async e => {
+  const f = e.target.files[0];
+  e.target.value = "";
+  if (!f) return;
+  openAdd();
+  const { b64, url, type } = await shrink(f, 1024);
+  photoB64 = b64; photoType = type;
+  $("#preview").src = url; $("#preview").classList.remove("hidden");
+};
+
+// 壓縮成 JPEG，控制上傳大小與 token 成本
+function shrink(file, maxSide){
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const cv = document.createElement("canvas");
+      cv.width = Math.round(img.width * s); cv.height = Math.round(img.height * s);
+      cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
+      const url = cv.toDataURL("image/jpeg", 0.82);
+      URL.revokeObjectURL(img.src);
+      res({ url, b64: url.split(",")[1], type: "image/jpeg" });
+    };
+    img.onerror = rej;
+    img.src = URL.createObjectURL(file);
+  });
+}
+
+/* ---------- 呼叫 Claude ---------- */
+const SCHEMA = {
+  type:"object",
+  properties:{
+    items:{ type:"array", items:{
+      type:"object",
+      properties:{
+        name:{ type:"string", description:"食物名稱與份量，用繁體中文，例如「滷肉飯 一碗(約250g)」" },
+        calories:{ type:"number", description:"這一份的總熱量 kcal" },
+        protein_g:{ type:"number" }, carbs_g:{ type:"number" }, fat_g:{ type:"number" }
+      },
+      required:["name","calories","protein_g","carbs_g","fat_g"],
+      additionalProperties:false
+    }},
+    note:{ type:"string", description:"一句話說明估算依據或不確定處，繁體中文" }
+  },
+  required:["items","note"],
+  additionalProperties:false
+};
+
+const SYSTEM = `你是營養估算助理，服務台灣使用者。根據照片或文字描述，列出所有食物項目，估算每項的熱量與三大營養素。
+規則：
+- 用繁體中文，食物名稱要包含推測的份量（重量或常見單位）。
+- 熟悉台灣飲食：便當、滷肉飯、鹽酥雞、手搖飲、超商食品等，用台灣常見份量估算。
+- 看不出精確份量時取合理中間值，不要拒答；把不確定寫在 note。
+- 飲料、醬料、油炸吸油都要算進去。
+- 只計算實際會吃下的部分（不含骨頭、果皮、湯底沒喝完的部分）。`;
+
+async function analyze(){
+  const desc = $("#desc").value.trim();
+  if (!desc && !photoB64){ showErr("請打字描述或拍一張照片。"); return; }
+
+  const btn = $("#addGo");
+  btn.disabled = true; btn.innerHTML = '<span class="spin"></span>辨識中…';
+  $("#addErr").classList.add("hidden");
+
+  const content = [];
+  if (photoB64) content.push({ type:"image", source:{ type:"base64", media_type:photoType, data:photoB64 } });
+  content.push({ type:"text", text: desc || "請辨識這張照片中的食物並估算熱量。" });
+
+  try{
+    const r = await fetch("https://api.anthropic.com/v1/messages", {
+      method:"POST",
+      headers:{
+        "content-type":"application/json",
+        "x-api-key": settings.apiKey,
+        "anthropic-version":"2023-06-01",
+        "anthropic-dangerous-direct-browser-access":"true"
+      },
+      body: JSON.stringify({
+        model: MODEL,
+        max_tokens: 2000,
+        system: SYSTEM,
+        output_config:{ effort:"low", format:{ type:"json_schema", schema: SCHEMA } },
+        messages:[{ role:"user", content }]
+      })
+    });
+
+    if (!r.ok){
+      const t = await r.text();
+      let msg = t;
+      try { msg = JSON.parse(t).error?.message || t } catch {}
+      throw new Error(`API ${r.status}：${msg}`);
+    }
+
+    const data = await r.json();
+    if (data.stop_reason === "refusal") throw new Error("模型拒絕回答這個請求，換個描述試試。");
+    const text = data.content.find(b => b.type === "text")?.text;
+    if (!text) throw new Error("沒有收到結果，請再試一次。");
+    const parsed = JSON.parse(text);
+    if (!parsed.items?.length) throw new Error("沒辨識到食物，描述具體一點再試。");
+
+    pending = parsed;
+    $("#dlgAdd").close();
+    showConfirm(parsed);
+  } catch (err){
+    showErr(err.message.includes("Failed to fetch")
+      ? "連線失敗，請確認網路與 API Key 是否正確。" : err.message);
+  } finally {
+    btn.disabled = false; btn.textContent = "估算熱量";
+  }
+}
+function showErr(m){ const e = $("#addErr"); e.textContent = m; e.classList.remove("hidden"); }
+$("#addGo").onclick = analyze;
+
+/* ---------- 確認 ---------- */
+function showConfirm(p){
+  $("#confNote").textContent = p.note || "";
+  const total = sum(p.items, i => i.calories);
+  $("#confList").innerHTML = p.items.map(i => `
+    <div class="item"><div class="n"><div>${esc(i.name)}</div>
+      <div class="muted">P ${round(i.protein_g)} · C ${round(i.carbs_g)} · F ${round(i.fat_g)} g</div></div>
+      <div class="k">${round(i.calories)}<div class="muted" style="font-weight:400">kcal</div></div></div>`).join("")
+    + `<div class="item" style="border-top:2px solid var(--line)">
+        <div class="n"><b>合計</b></div><div class="k">${round(total)} kcal</div></div>`;
+  $("#dlgConfirm").showModal();
+}
+$("#confCancel").onclick = () => { $("#dlgConfirm").close(); $("#dlgAdd").showModal(); };
+$("#confSave").onclick = () => {
+  const d = today(), ts = Date.now();
+  pending.items.forEach((i, n) => entries.push({
+    id: ts + "-" + n, date: d, ts,
+    name: i.name, kcal: +i.calories || 0,
+    p: +i.protein_g || 0, c: +i.carbs_g || 0, f: +i.fat_g || 0
+  }));
+  save(K_ENT, entries);
+  pending = null;
+  $("#dlgConfirm").close();
+  tab("today");
+};
+
+/* ---------- 啟動 ---------- */
+renderToday();
+if (!settings.apiKey) setTimeout(() => $("#btnSettings").click(), 400);
+</script>
+</body>
+</html>
